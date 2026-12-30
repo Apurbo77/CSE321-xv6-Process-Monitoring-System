@@ -1,4 +1,4 @@
-﻿# xv6 process monitor
+# xv6 process monitor
 
 **CSE321 · Operating Systems · BRAC University · Fall 2026 · Section 21 · Group 6**
 
@@ -135,8 +135,8 @@ Follow `psfilter 2` from the shell to the kernel. Each step links to the impleme
 
 1. [Parse the argument](xv6-riscv/user/psfilter.c). The command checks that the state is between 1 and 5.
 2. [Enter the kernel](xv6-riscv/user/usys.pl#L46-L51). The generated stub loads [system call number 25](xv6-riscv/kernel/syscall.h#L24-L29) and executes `ecall`.
-3. [Dispatch the call](xv6-riscv/kernel/syscall.c#L138-L142). The system call table selects [sys_psfilter](xv6-riscv/kernel/sysproc.c#L133-L139), which reads the state argument.
-4. [Scan the process table](xv6-riscv/kernel/proc.c#L698-L720). The kernel locks each entry in turn, prints matching rows, and returns the count. The user program prints the total.
+3. [Dispatch the call](xv6-riscv/kernel/syscall.c#L138-L142). The system call table selects [sys_psfilter](xv6-riscv/kernel/sysproc.c#L134-L140), which reads the state argument.
+4. [Scan the process table](xv6-riscv/kernel/proc.c#L698-L717). The kernel locks each entry in turn, prints matching rows, and returns the count. The user program prints the total.
 
 <details>
 <summary><strong>Compare all five system calls</strong></summary>
