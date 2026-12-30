@@ -2,13 +2,13 @@
 
 **CSE321 · Operating Systems · BRAC University · Fall 2026 · Section 21 · Group 6**
 
-Watch a process go to sleep, find it by PID, and see how much of xv6’s process table is in use. Five new RISC-V system calls expose the results directly in the xv6 shell.
+Watch a process go to sleep, find it by PID, and see how much of xv6’s process table is in use. Four new system calls complement the existing `ps` command with PID lookup, state filtering, process counts, and table statistics.
 
-[Boot xv6](#boot-xv6) · [Try a live experiment](#try-a-live-experiment) · [Explore commands](#explore-commands) · [Trace a system call](#trace-a-system-call) · [Browse files](#browse-files)
+[Boot xv6](#boot-xv6) · [Try a live experiment](#try-a-live-experiment) · [Explore commands](#explore-commands) · [Trace a system call](#trace-a-system-call) · [Lab tests](#lab-tests) · [Viva practice](#viva-practice) · [Verify the patch](#verify-the-patch) · [Browse files](#browse-files)
 
 ## Boot xv6
 
-The [xv6-riscv folder](xv6-riscv/) already includes the patch. From the repository root, run these commands in a Linux or WSL terminal.
+The [xv6-riscv folder](xv6-riscv/) already includes the patch. From the repository root, run these commands in a Linux terminal (including Ubuntu in VMware or WSL).
 
 ```sh
 cd xv6-riscv
@@ -131,6 +131,23 @@ A valid filter with zero matches prints `No matching processes found.` followed 
 
 ## Trace a system call
 
+```mermaid
+sequenceDiagram
+    participant U as psfilter command
+    participant S as User stub
+    participant K as Kernel dispatcher
+    participant P as Process table
+    U->>S: psfilter(2)
+    S->>K: ecall with a7 = 25
+    K->>K: sys_psfilter reads state 2 via argint
+    K->>P: procfilter(2)
+    P->>P: Lock each entry, print matches, release lock
+    P-->>K: Match count
+    K-->>S: Return count in a0
+    S-->>U: Match count
+    U->>U: Print total
+```
+
 Follow `psfilter 2` from the shell to the kernel. Each step links to the implementation.
 
 1. [Parse the argument](xv6-riscv/user/psfilter.c). The command checks that the state is between 1 and 5.
@@ -139,7 +156,7 @@ Follow `psfilter 2` from the shell to the kernel. Each step links to the impleme
 4. [Scan the process table](xv6-riscv/kernel/proc.c#L698-L717). The kernel locks each entry in turn, prints matching rows, and returns the count. The user program prints the total.
 
 <details>
-<summary><strong>Compare all five system calls</strong></summary>
+<summary><strong>Compare the existing ps call and four new calls</strong></summary>
 
 | Number | User function | Kernel handler | Process table function |
 | --- | --- | --- | --- |
@@ -153,8 +170,119 @@ Follow `psfilter 2` from the shell to the kernel. Each step links to the impleme
 
 </details>
 
+## Lab tests
+
+These are the 29 expected results from section 20 of the lab specification. Run the commands inside xv6 on one CPU. Use the PIDs you observe in your session.
+
+<details>
+<summary><strong>01–07 · Existing commands and PID lookup</strong></summary>
+
+- [ ] **01** `ps` lists allocated processes, including the running monitor.
+- [ ] **02** `sleep 10` returns to the prompt after a short pause.
+- [ ] **03** `psinfo 1` shows only `init` with its state and size in bytes.
+- [ ] **04** Find the shell PID with `ps`, then use it in `psinfo 2`. Expect the name `sh`.
+- [ ] **05** `psinfo 9999` reports a missing process if that PID is absent.
+- [ ] **06** `psinfo -1` rejects a negative PID.
+- [ ] **07** `psinfo` displays usage instructions.
+
+</details>
+
+<details>
+<summary><strong>08–15 · Filters and counts</strong></summary>
+
+- [ ] **08** `psfilter 2` shows only sleeping processes. Count the rows and compare the total.
+- [ ] **09** `psfilter 4` shows the running filter itself.
+- [ ] **10** `psfilter 5` lists zombies or prints a no-match message and zero.
+- [ ] **11** `psfilter 9` rejects an unknown state.
+- [ ] **12** `psfilter 0` rejects unused slots.
+- [ ] **13** `psfilter` lists usage and all five supported states.
+- [ ] **14** `pscount` includes itself. An idle system typically has three allocated slots.
+- [ ] **15** `psstat` reports five allocated state counts that sum to the allocated total. Adding unused slots gives `NPROC`.
+
+</details>
+
+<details>
+<summary><strong>16–25 · Child processes</strong></summary>
+
+For each background test, start `pstest 3 &` and wait for all three PID messages. Save one PID for later. Restart the workload if the children finish too soon.
+
+- [ ] **16** `pstest 1` prints one child PID and a completion message.
+- [ ] **17** `pstest 3` prints three distinct child PIDs and one completion message.
+- [ ] **18** Run `pscount` before starting the workload, then find the parent and children with `ps`.
+- [ ] **19** Run `psinfo <pid>` on a live child. Its name should be `pstest`.
+- [ ] **20** Run `psfilter 2`. Count the sleeping children and waiting parent among the matches.
+- [ ] **21** Compare `pscount` before and during the workload. Expect an increase.
+- [ ] **22** Run `psstat` during the workload and check both sums from test 15.
+- [ ] **23** After completion, run `ps`, `pscount`, and `psstat`. Confirm the children disappeared and freed their slots.
+- [ ] **24** Look up the saved child PID with `psinfo`. Expect a missing process error after collection.
+- [ ] **25** `pstest 5` prints five child PIDs and completes.
+
+</details>
+
+<details>
+<summary><strong>26–29 · Validation and stability</strong></summary>
+
+- [ ] **26** `pstest 6` and `pstest 0` both fail before creating children.
+- [ ] **27** `psinfo abc`, `psfilter abc`, and `pstest abc` each reject the input.
+- [ ] **28** Run `psinfo 1`, `psfilter 2`, `pscount`, and `psstat` twice in sequence. Check for hangs or kernel panics.
+- [ ] **29** Run `ps`, `sleep 10`, then `echo hello`. The shell should print `hello` and return to the prompt.
+
+</details>
+
+## Viva practice
+
+<details>
+<summary><strong>Why scan the table when we know the PID?</strong></summary>
+
+Slots are reused. A PID can exceed the number of slots. [procinfo](xv6-riscv/kernel/proc.c#L678-L696) checks each allocated entry under its lock and releases that lock even on a successful early return.
+
+</details>
+
+<details>
+<summary><strong>Can two monitoring commands disagree?</strong></summary>
+
+Yes. Each scan locks one entry at a time. Processes can change state between observations. Each command also occupies a slot while it runs.
+
+</details>
+
+<details>
+<summary><strong>Why does a zombie still count?</strong></summary>
+
+After `exit`, the child retains a slot so its parent can collect its exit status. Once `wait` reaps it, xv6 can mark the slot `UNUSED`. [proccount](xv6-riscv/kernel/proc.c#L719-L731) skips only unused slots.
+
+</details>
+
+<details>
+<summary><strong>What happens if the third fork fails?</strong></summary>
+
+The [test parent](xv6-riscv/user/pstest.c) reports the failure, stops creating children, waits for the two it created, and exits with a failure status. Each child exits after sleeping so it never continues the parent’s loop.
+
+</details>
+
+<details>
+<summary><strong>Why validate the state twice?</strong></summary>
+
+The user program explains malformed input at the shell. Other programs can call the system call directly, so [procfilter](xv6-riscv/kernel/proc.c#L698-L717) also checks the range before using the state as an array index.
+
+</details>
+
+## Verify the patch
+
+Use a **clean copy of the lab baseline**. Both source folders here already include the changes. From the clean copy in a Linux terminal, replace the example path and check that `git status --short` is empty before proceeding.
+
+```sh
+patch_file="/path/to/Project_Sec 21_Group 6.patch"
+git status --short
+git apply --check "$patch_file" &&
+  git apply "$patch_file" &&
+  make clean &&
+  make qemu
+```
+
+If a Windows copy fails the check, inspect its line endings. Save a copy with LF endings, update `patch_file`, and retry on the clean baseline. After booting, run the [lab tests](#lab-tests). Submit only the verified patch, named `YOUR_ID.patch` using the submitting member’s student ID.
+
 ## Browse files
 
-[Full xv6 source](xv6-riscv/) · [Kernel](xv6-riscv/kernel/) · [User programs](xv6-riscv/user/) · [Original patch](Project_Sec%2021_Group%206.patch) · [Lab specification](%5BFall%202026%5D%20CSE321%20Lab%20Project%20Specifications.pdf) · [xv6 license](xv6-riscv/LICENSE)
+[Full xv6 source](xv6-riscv/) · [Patched copy](xv6-riscv-patched/) · [Patch walkthrough](xv6-patch.md) · [Kernel](xv6-riscv/kernel/) · [User programs](xv6-riscv/user/) · [Original patch](Project_Sec%2021_Group%206.patch) · [Lab specification](%5BFall%202026%5D%20CSE321%20Lab%20Project%20Specifications.pdf) · [xv6 license](xv6-riscv/LICENSE)
 
 [Back to top](#xv6-process-monitor)
